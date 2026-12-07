@@ -15,7 +15,7 @@ export type Question = {
   answers: Answer[]
 }
 
-export type KrillionGame = {
+export type KrillaurenGame = {
   format: 'krillion'
   version: 1
   title: string
@@ -41,7 +41,7 @@ export type PresenterRun = {
   completedAt: string | null
 }
 
-export const starterGame: KrillionGame = {
+export const starterGame: KrillaurenGame = {
   format: 'krillion',
   version: 1,
   title: 'The Big Little Quiz',
@@ -50,7 +50,7 @@ export const starterGame: KrillionGame = {
   categories: [
     { id: 'easy', name: 'Little splash', points: 10 },
     { id: 'medium', name: 'Getting deeper', points: 25 },
-    { id: 'hard', name: 'Krillionaire', points: 50 },
+    { id: 'hard', name: 'Krillaurenaire', points: 50 },
   ],
   questions: [
     {
@@ -88,9 +88,9 @@ export function findAnswer(question: Question, guess: string) {
   )
 }
 
-export function validateGame(game: KrillionGame) {
+export function validateGame(game: KrillaurenGame) {
   if (!game || game.format !== 'krillion' || game.version !== 1) {
-    throw new Error('This is not a supported Krillion game pack.')
+    throw new Error('This is not a supported Krillauren game pack.')
   }
   if (typeof game.title !== 'string' || typeof game.description !== 'string') {
     throw new Error('Add a title and description to your game.')
@@ -127,13 +127,13 @@ export function validateGame(game: KrillionGame) {
   }
 }
 
-export function exportGameHtml(game: KrillionGame) {
+export function exportGameHtml(game: KrillaurenGame) {
   const json = JSON.stringify(game).replace(/</g, '\\u003c')
   const script = [
     "const game=JSON.parse(document.getElementById('game-data').textContent),root=document.getElementById('app');",
     "let index=0,score=0,seconds=game.seconds,timer=null,name='';",
     "function safe(s){return String(s).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]))}",
-    "function shell(content){root.innerHTML='<header><a href=\"https://games.loudstreets.com\">GAMES</a><span>KRILLION</span></header>'+content}",
+    "function shell(content){root.innerHTML='<header><a href=\"https://games.loudstreets.com\">GAMES</a><span>KRILLAUREN</span></header>'+content}",
     "function home(){shell('<main><p class=\"eyebrow\">A LITTLE GAME OF KNOWING</p><h1>'+safe(game.title)+'</h1><p>'+safe(game.description)+'</p><form id=\"start\"><label>Your name<input name=\"name\" maxlength=\"40\" required autocomplete=\"nickname\"></label><button>Start playing</button></form></main>');document.getElementById('start').onsubmit=e=>{e.preventDefault();name=new FormData(e.target).get('name').trim();question()}}",
     "function question(){if(index>=game.questions.length)return done();const q=game.questions[index];seconds=game.seconds;shell('<main><p class=\"eyebrow\">QUESTION '+(index+1)+' / '+game.questions.length+' · '+score+' POINTS</p><h1>'+safe(q.prompt)+'</h1><p id=\"clock\" class=\"clock\">'+seconds+'</p><form id=\"guess\"><input name=\"guess\" maxlength=\"120\" placeholder=\"Your answer\" required autofocus><button>Lock it in</button></form><p id=\"feedback\" class=\"feedback\"></p></main>');document.getElementById('guess').onsubmit=e=>{e.preventDefault();clearInterval(timer);const value=new FormData(e.target).get('guess').trim(),key=s=>s.normalize('NFKC').toLocaleLowerCase().trim().replace(/\\s+/g,' '),answer=q.answers.find(a=>[a.text,...a.aliases].some(x=>key(x)===key(value)));if(answer)score+=game.categories.find(c=>c.id===answer.categoryId).points;document.getElementById('feedback').innerHTML=answer?'Correct — '+safe(answer.text)+'!':'Not quite this time.';setTimeout(()=>{index++;question()},1200)};timer=setInterval(()=>{seconds--;const clock=document.getElementById('clock');if(clock)clock.textContent=seconds;if(seconds<=0){clearInterval(timer);document.getElementById('feedback').textContent='Time is up.';setTimeout(()=>{index++;question()},1000)}},1000)}",
     "function done(){shell('<main><p class=\"eyebrow\">DIVE COMPLETE · '+safe(name)+'</p><h1>'+score+' points</h1><p>Thanks for playing '+safe(game.title)+'.</p><button id=\"again\">Play again</button></main>');document.getElementById('again').onclick=()=>{index=0;score=0;home()}}",

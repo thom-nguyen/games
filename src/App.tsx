@@ -36,7 +36,7 @@ import {
   type Answer,
   type Category,
   type GuessRecord,
-  type KrillionGame,
+  type KrillaurenGame,
   type PresenterRun,
   type Question,
 } from './model'
@@ -51,7 +51,7 @@ type Feedback = { correct: boolean; answer: string | null; points: number }
 
 function routeFromPath(path: string): Route {
   if (path === '/create') return { kind: 'builder' }
-  const match = path.match(/^\/krillion\/([a-f0-9]+)(\/presenter)?\/?$/i)
+  const match = path.match(/^\/(?:krillauren|krillion)\/([a-f0-9]+)(\/presenter)?\/?$/i)
   if (match) return match[2] ? { kind: 'presenter', code: match[1] } : { kind: 'play', code: match[1] }
   return { kind: 'home' }
 }
@@ -66,13 +66,13 @@ function download(content: string, filename: string, type: string) {
 }
 
 function safeSlug(value: string) {
-  return value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'krillion'
+  return value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'krillauren'
 }
 
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname))
-  const [game, setGame] = useState<KrillionGame>(starterGame)
-  const [hostedGame, setHostedGame] = useState<KrillionGame | null>(null)
+  const [game, setGame] = useState<KrillaurenGame>(starterGame)
+  const [hostedGame, setHostedGame] = useState<KrillaurenGame | null>(null)
   const [loading, setLoading] = useState(false)
   const [pageError, setPageError] = useState('')
 
@@ -218,7 +218,7 @@ function App() {
             onRefresh={() => void refreshPresenter(route.code)}
             onReset={() => void resetPresenter(route.code)}
             onImport={(files) => importPresenterScores(route.code, files)}
-            onBack={() => navigate(`/krillion/${route.code}`)}
+            onBack={() => navigate(`/krillauren/${route.code}`)}
             busy={loading}
           />
         )}
@@ -240,7 +240,7 @@ function HomePage({ onCreate }: { onCreate: () => void }) {
         <Heading className="hero-title">A little games<br /><span>go a long way.</span></Heading>
         <Text className="hero-copy">Small, shareable games for the people around you. Make one, send a link, see how everyone did.</Text>
         <Button size="lg" className="primary-button" onClick={onCreate}>Make your first game <span aria-hidden>↗</span></Button>
-        <Text className="hero-index">001 / FIRST UP: KRILLION</Text>
+        <Text className="hero-index">001 / FIRST UP: KRILLAUREN</Text>
       </Box>
 
       <Box>
@@ -252,9 +252,9 @@ function HomePage({ onCreate }: { onCreate: () => void }) {
           <div className="game-card-art" aria-hidden><span>k</span><i>✳</i><b>+</b></div>
           <div className="game-card-copy">
             <div className="card-kicker">MAKE IT YOURS · QUIZ</div>
-            <div className="game-card-title">Krillion</div>
+            <div className="game-card-title">Krillauren</div>
             <p>Write questions, set the stakes, and see who knows the deep cuts.</p>
-            <span className="card-action">BUILD A KRILLION <span aria-hidden>↗</span></span>
+            <span className="card-action">BUILD A KRILLAUREN <span aria-hidden>↗</span></span>
           </div>
           <span className="card-number">01</span>
         </button>
@@ -274,8 +274,8 @@ function Builder({
   onHost,
   busy,
 }: {
-  game: KrillionGame
-  onChange: (game: KrillionGame) => void
+  game: KrillaurenGame
+  onChange: (game: KrillaurenGame) => void
   onBack: () => void
   onHost: () => void
   busy: boolean
@@ -317,12 +317,12 @@ function Builder({
     if (!file) return
     try {
       if (file.size > 5 * 1024 * 1024) throw new Error('Choose a game pack smaller than 5 MB.')
-      const parsed = JSON.parse(await file.text()) as KrillionGame
+      const parsed = JSON.parse(await file.text()) as KrillaurenGame
       validateGame(parsed)
       onChange(parsed)
       setMessage(`Imported “${parsed.title}”.`)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'This JSON file is not a valid Krillion game.')
+      setMessage(error instanceof Error ? error.message : 'This JSON file is not a valid Krillauren game.')
     }
   }
   const addQuestion = () => onChange({
@@ -333,7 +333,7 @@ function Builder({
   return (
     <Stack className="builder-page" gap="7">
       <Flex className="builder-head" align="center" justify="space-between" gap="4">
-        <Box><button className="back-link" onClick={onBack}>← ARCADE</button><Heading className="builder-title">The Krillion<br />workshop</Heading></Box>
+        <Box><button className="back-link" onClick={onBack}>← ARCADE</button><Heading className="builder-title">The Krillauren<br />workshop</Heading></Box>
         <Badge className="step-badge" variant="outline">CREATE / 01</Badge>
       </Flex>
       <Box className="builder-intro">
@@ -452,7 +452,7 @@ function SectionTitle({ number, title, hint }: { number: string; title: string; 
   )
 }
 
-function GamePlayer({ game, code, onPresenter }: { game: KrillionGame; code: string; onPresenter: () => void }) {
+function GamePlayer({ game, code, onPresenter }: { game: KrillaurenGame; code: string; onPresenter: () => void }) {
   const [username, setUsername] = useState('')
   const [started, setStarted] = useState(false)
   const [questionIndex, setQuestionIndex] = useState(0)
@@ -654,7 +654,7 @@ function Presenter({
   onBack,
   busy,
 }: {
-  game: KrillionGame
+  game: KrillaurenGame
   code: string
   runs: PresenterRun[]
   onRefresh: () => void

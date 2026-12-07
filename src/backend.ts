@@ -1,9 +1,9 @@
-import { validateGame, type GuessRecord, type KrillionGame, type PresenterRun } from './model'
+import { validateGame, type GuessRecord, type KrillaurenGame, type PresenterRun } from './model'
 
 const gamesStorageKey = 'krillion:games:v1'
 
 type GameEnvelope = {
-  game: KrillionGame
+  game: KrillaurenGame
   createdAt: string
   expiresAt: string
 }
@@ -67,7 +67,7 @@ function readGames(): Record<string, StoredGame> {
         throw new Error()
       }
       games[code] = {
-        game: record.game as unknown as KrillionGame,
+        game: record.game as unknown as KrillaurenGame,
         createdAt: record.createdAt,
         expiresAt: record.expiresAt,
         ...(typeof record.ownerTokenHash === 'string' ? { ownerTokenHash: record.ownerTokenHash } : {}),
@@ -136,7 +136,7 @@ function decodeEnvelope(encoded: string): GameEnvelope {
   }
 }
 
-export async function createHostedGame(game: KrillionGame, ownerTokenHash: string) {
+export async function createHostedGame(game: KrillaurenGame, ownerTokenHash: string) {
   validateGame(game)
   const createdAt = new Date()
   const envelope: GameEnvelope = {
@@ -152,7 +152,7 @@ export async function createHostedGame(game: KrillionGame, ownerTokenHash: strin
   const games = readGames()
   games[code] = { ...envelope, ownerTokenHash }
   saveGames(games)
-  const url = `${window.location.origin}/krillion/${code}#${encoded}`
+  const url = `${window.location.origin}/krillauren/${code}#${encoded}`
   return { code, url, expiresAt: envelope.expiresAt }
 }
 
@@ -202,7 +202,7 @@ export function getGameShareUrl(code: string, presenter = false) {
   if (!record) throw new Error('This game is not saved in this browser.')
   if (Date.parse(record.expiresAt) <= Date.now()) throw new Error('This game has expired.')
   const suffix = presenter ? '/presenter' : ''
-  return `${window.location.origin}/krillion/${code}${suffix}#${encodeEnvelope(envelopeOf(record))}`
+  return `${window.location.origin}/krillauren/${code}${suffix}#${encodeEnvelope(envelopeOf(record))}`
 }
 
 export async function startRun(code: string, username: string, runTokenHash: string) {
@@ -269,7 +269,7 @@ export async function importScoreFiles(code: string, files: File[]) {
       throw new Error(`${file.name} is not valid JSON.`)
     }
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      throw new Error(`${file.name} is not a Krillion score file.`)
+      throw new Error(`${file.name} is not a Krillauren score file.`)
     }
     const receipt = value as Partial<ScoreReceipt>
     const run = receipt.run
