@@ -14,14 +14,15 @@ import {
   Textarea,
 } from '@chakra-ui/react'
 import {
-  createCode,
   createHostedGame,
   createOwnerToken,
   finishRun,
+  getGameShareUrl,
   getHostedGame,
   getPresenterData,
   hashOwnerToken,
-  isHostingConfigured,
+  importScoreFiles,
+  makeScoreReceipt,
   readOwnerToken,
   resetPresenterData,
   storeOwnerToken,
@@ -77,7 +78,7 @@ function App() {
 
   const navigate = useCallback((path: string) => {
     window.history.pushState({}, '', path)
-    setRoute(routeFromPath(path))
+    setRoute(routeFromPath(new URL(path, window.location.origin).pathname))
     setPageError('')
   }, [])
 
@@ -126,11 +127,10 @@ function App() {
     try {
       validateGame(game)
       setLoading(true)
-      const code = await createCode()
       const ownerToken = createOwnerToken()
-      await createHostedGame(code, game, await hashOwnerToken(ownerToken))
+      const { code, url } = await createHostedGame(game, await hashOwnerToken(ownerToken))
       storeOwnerToken(code, ownerToken)
-      navigate(`/krillion/${code}`)
+      navigate(url)
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Could not host this game.')
     } finally {
@@ -167,6 +167,13 @@ function App() {
     }
   }
 
+  const importPresenterScores = async (code: string, files: File[]) => {
+    const imported = await importScoreFiles(code, files)
+    const result = await getPresenterData(code)
+    setPresenterData(result.runs)
+    return imported
+  }
+
   return (
     <Box minH="100vh" className="site-shell">
       <Flex as="header" className="topbar" align="center" justify="space-between">
@@ -201,7 +208,7 @@ function App() {
           />
         )}
         {route.kind === 'play' && !loading && hostedGame && (
-          <GamePlayer key={route.code} game={hostedGame} code={route.code} onPresenter={() => navigate(`/krillion/${route.code}/presenter`)} />
+          <GamePlayer key={route.code} game={hostedGame} code={route.code} onPresenter={() => navigate(getGameShareUrl(route.code, true))} />
         )}
         {route.kind === 'presenter' && !loading && hostedGame && (
           <Presenter
@@ -210,6 +217,7 @@ function App() {
             runs={presenterData}
             onRefresh={() => void refreshPresenter(route.code)}
             onReset={() => void resetPresenter(route.code)}
+            onImport={(files) => importPresenterScores(route.code, files)}
             onBack={() => navigate(`/krillion/${route.code}`)}
             busy={loading}
           />
@@ -218,7 +226,7 @@ function App() {
 
       <Flex as="footer" className="footer" align="center" justify="space-between">
         <Text>LOUDSTREETS GAMES</Text>
-        <Text>{isHostingConfigured ? 'SHARED GAME HOSTING ONLINE' : 'LOCAL PLAY · HOSTING SETUP REQUIRED'}</Text>
+        <Text>LOCAL BROWSER STORAGE · SCORES ARE NOT SYNCED</Text>
       </Flex>
     </Box>
   )
@@ -253,7 +261,7 @@ function HomePage({ onCreate }: { onCreate: () => void }) {
       </Box>
       <Box className="hosting-note">
         <Text className="eyebrow">GOOD TO KNOW</Text>
-        <Text>Export a game as a portable HTML file or JSON pack any time. Hosted links and presenter boards are enabled when the Supabase backend is configured.</Text>
+        <Text>Shareable game links carry the game itself. Each browser keeps its own scores; export and import score files to bring them together.</Text>
       </Box>
     </Stack>
   )
@@ -419,10 +427,10 @@ function Builder({
       </section>
 
       <Box className="publish-panel">
-        <Box><Text className="eyebrow">READY WHEN YOU ARE</Text><Heading size="md">Put it out into the world.</Heading><Text className="publish-copy">Hosted games get a unique link and presenter board. They expire after 30 days.</Text></Box>
+        <Box><Text className="eyebrow">READY WHEN YOU ARE</Text><Heading size="md">Put it out into the world.</Heading><Text className="publish-copy">Create a 30-day share link. Game data travels in the link; scores stay in each browser until imported.</Text></Box>
         <Stack gap="2" className="publish-actions">
-          <Button className="primary-button" onClick={() => { setMessage(''); void onHost() }} disabled={busy || !isHostingConfigured} loading={busy}>Host this game <span aria-hidden>↗</span></Button>
-          {!isHostingConfigured && <Text className="microcopy">Hosting needs Supabase environment settings. See the repo setup guide.</Text>}
+          <Button className="primary-button" onClick={() => { setMessage(''); void onHost() }} disabled={busy} loading={busy}>Create share link <span aria-hidden>↗</span></Button>
+          <Text className="microcopy">The full game is encoded into the URL. No account or game server is used.</Text>
           <Separator borderColor="whiteAlpha.300" />
           <Flex gap="2" wrap="wrap">
             <Button size="sm" variant="outline" onClick={exportHtml}>Export standalone HTML</Button>
@@ -462,6 +470,9 @@ function GamePlayer({ game, code, onPresenter }: { game: KrillionGame; code: str
   const [startError, setStartError] = useState('')
   const [runId, setRunId] = useState('')
   const [runToken, setRunToken] = useState('')
+  const [startedAt, setStartedAt] = useState('')
+  const [completedAt, setCompletedAt] = useState('')
+  const [linkMessage, setLinkMessage] = useState('')
   const question = game.questions[questionIndex]
   const answerQuestion = useCallback((value: string) => {
     if (feedback || complete) return
@@ -501,13 +512,28 @@ function GamePlayer({ game, code, onPresenter }: { game: KrillionGame; code: str
     if (!complete || saved || saving) return
     let active = true
     if (!runId || !runToken) return
+    setCompletedAt(new Date().toISOString())
     setSaving(true)
     void finishRun(code, runId, runToken, score, records)
-      .then(() => { if (active) setSaved(true) })
+      .then((result) => {
+        if (active) {
+          setCompletedAt(result.completedAt)
+          setSaved(true)
+        }
+      })
       .catch((error: unknown) => { if (active) setSaveError(error instanceof Error ? error.message : 'Could not save this score.') })
       .finally(() => { if (active) setSaving(false) })
     return () => { active = false }
   }, [code, complete, records, runId, runToken, saveAttempt, saved, score, username])
+
+  const copyGameLink = async () => {
+    try {
+      await navigator.clipboard.writeText(getGameShareUrl(code))
+      setLinkMessage('Full game link copied.')
+    } catch {
+      setLinkMessage('Clipboard access is unavailable. Copy the full URL from your browser address bar.')
+    }
+  }
 
   const begin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -519,7 +545,8 @@ function GamePlayer({ game, code, onPresenter }: { game: KrillionGame; code: str
       const tokenHash = await hashOwnerToken(token)
       const result = await startRun(code, username.trim(), tokenHash)
       setUsername(username.trim())
-      setRunId(result.run_id)
+      setRunId(result.runId)
+      setStartedAt(result.startedAt)
       setRunToken(tokenHash)
       setStarted(true)
     } catch (error) {
@@ -543,6 +570,11 @@ function GamePlayer({ game, code, onPresenter }: { game: KrillionGame; code: str
           <Button type="submit" className="primary-button" disabled={starting} loading={starting}>Start playing <span aria-hidden>↗</span></Button>
         </form>
         {startError && <Text className="error-text">{startError}</Text>}
+        <Flex align="center" gap="3" mt="5" wrap="wrap">
+          <Button size="sm" variant="outline" onClick={() => void copyGameLink()}>Copy game link</Button>
+          <Text className="microcopy">The full share link includes the game data.</Text>
+          {linkMessage && <Text role="status" className="microcopy">{linkMessage}</Text>}
+        </Flex>
       </Box>
     )
   }
@@ -563,11 +595,26 @@ function GamePlayer({ game, code, onPresenter }: { game: KrillionGame; code: str
         </Stack>
         <Box className="score-save-state" role="status">
           {saving && <Text>Saving your score…</Text>}
-          {saved && <Text>Your score is on the presenter board.</Text>}
+          {saved && <Text>Your score is saved to this browser’s presenter board.</Text>}
           {saveError && <Text className="error-text">{saveError}</Text>}
           {saveError && <Button size="sm" variant="outline" onClick={() => { setSaveError(''); setSaveAttempt((attempt) => attempt + 1) }}>Retry saving score</Button>}
         </Box>
-        <Button className="secondary-button" variant="outline" onClick={onPresenter}>Presenter board</Button>
+        <Flex gap="2" wrap="wrap">
+          <Button className="secondary-button" variant="outline" onClick={onPresenter}>Presenter board</Button>
+          <Button size="sm" variant="outline" onClick={() => {
+            const receipt = makeScoreReceipt(code, {
+              id: runId,
+              username,
+              score,
+              guesses: records,
+              startedAt,
+              completedAt: completedAt || new Date().toISOString(),
+            })
+            download(JSON.stringify(receipt, null, 2), `${safeSlug(game.title)}-${safeSlug(username)}-score.json`, 'application/json')
+          }}>Export score file</Button>
+          <Button size="sm" variant="outline" onClick={() => void copyGameLink()}>Copy game link</Button>
+        </Flex>
+        {linkMessage && <Text role="status" className="microcopy">{linkMessage}</Text>}
       </Box>
     )
   }
@@ -603,6 +650,7 @@ function Presenter({
   runs,
   onRefresh,
   onReset,
+  onImport,
   onBack,
   busy,
 }: {
@@ -611,6 +659,7 @@ function Presenter({
   runs: PresenterRun[]
   onRefresh: () => void
   onReset: () => void
+  onImport: (files: File[]) => Promise<number>
   onBack: () => void
   busy: boolean
 }) {
@@ -619,12 +668,21 @@ function Presenter({
   const completedRuns = rankedRuns.filter((run) => run.completedAt)
   const [expandedRun, setExpandedRun] = useState<string | null>(null)
   const [copyMessage, setCopyMessage] = useState('')
+  const [importMessage, setImportMessage] = useState('')
   const copyPresenterLink = async () => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/krillion/${code}/presenter`)
+      await navigator.clipboard.writeText(getGameShareUrl(code, true))
       setCopyMessage('Presenter link copied.')
+    } catch {
+      setCopyMessage('Clipboard access is unavailable. Copy the full URL from your browser address bar.')
+    }
+  }
+  const importFiles = async (files: File[]) => {
+    try {
+      const count = await onImport(files)
+      setImportMessage(count ? `Imported ${count} score file${count === 1 ? '' : 's'}.` : 'No new score files to import.')
     } catch (error) {
-      setCopyMessage(error instanceof Error ? 'Could not copy the presenter link.' : 'Clipboard access is unavailable in this browser.')
+      setImportMessage(error instanceof Error ? error.message : 'Could not import these score files.')
     }
   }
   return (
@@ -636,9 +694,11 @@ function Presenter({
       <Flex className="presenter-actions" gap="2" wrap="wrap">
         <Button variant="outline" size="sm" onClick={onRefresh} disabled={busy}>Refresh board</Button>
         <Button variant="outline" size="sm" onClick={() => void copyPresenterLink()}>Copy presenter link</Button>
+        <label className="import-button">Import score files<input type="file" accept="application/json,.json" multiple onChange={(event) => { void importFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} /></label>
         <Button colorPalette="red" variant="outline" size="sm" onClick={onReset} disabled={busy || !canReset}>Reset all scores</Button>
       </Flex>
       {copyMessage && <Text role="status" className="muted">{copyMessage}</Text>}
+      {importMessage && <Text role="status" className="muted">{importMessage}</Text>}
       <div className="stat-grid">
         <div className="stat-card"><Text className="eyebrow">TIMES PLAYED</Text><Heading>{runs.length}</Heading><Text className="muted">rounds started</Text></div>
         <div className="stat-card"><Text className="eyebrow">TOP SCORE</Text><Heading>{completedRuns[0]?.score ?? 0}</Heading><Text className="muted">{completedRuns[0]?.username ?? 'waiting on first finish'}</Text></div>
@@ -647,7 +707,7 @@ function Presenter({
       <section className="scoreboard">
         <Flex className="scoreboard-heading" justify="space-between" align="end"><Box><Text className="eyebrow">THE BOARD</Text><Heading size="lg">Players & guesses</Heading></Box><Text className="muted">NEWEST SCORES INCLUDED</Text></Flex>
         {rankedRuns.length === 0 ? (
-          <Box className="empty-board"><Text>No scores yet. Share the game link and the board will fill in after each round.</Text></Box>
+          <Box className="empty-board"><Text>No scores yet. Import score files from other browsers to add their completed runs to this board.</Text></Box>
         ) : (
           <Stack gap="2">
             {rankedRuns.map((run, index) => (
@@ -675,7 +735,7 @@ function Presenter({
           </Stack>
         )}
       </section>
-      <Text className="presenter-footnote">Games are available for 30 days after creation. Resetting removes every score and guess currently on this board.{!canReset && ' Only the game creator can reset scores from their original browser.'}</Text>
+      <Text className="presenter-footnote">Games expire locally 30 days after creation. This board stores scores in this browser only; use score files to transfer runs between browsers. Imported scores are trust-based, not verified by a server. Resetting removes every local and imported run currently on this board.{!canReset && ' Only the game creator in the original browser can reset scores.'}</Text>
     </Stack>
   )
 }

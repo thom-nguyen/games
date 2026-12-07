@@ -11,18 +11,15 @@ npm run dev
 
 `npm run build` type-checks and builds the site. `npm run deploy` publishes `dist` to the `gh-pages` branch and writes the `games.loudstreets.com` custom domain. Pushes to `main` also build and publish through GitHub Actions.
 
-## Shared hosting and presenter boards
+## Local sharing and presenter boards
 
-GitHub Pages serves the static frontend. Shared game links, play counts, guesses, and presenter resets use Supabase; they cannot be persisted by GitHub Pages alone.
+There is no backend or database. A share link has the form `/krillion/<sha256>#<game-data>`: the path contains a SHA-256 game code and the fragment carries the game itself. Copy the full link, including everything after `#`. Links expire in 30 days when opened in this app; this is a client-side expiry, not a tamper-proof access control. The game and its runs are stored in that browser's local storage.
 
-1. Create a Supabase project and run [`supabase/schema.sql`](./supabase/schema.sql) in its SQL editor.
-2. In the repository's **Settings → Secrets and variables → Actions**, add repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` using the project's URL and public anon key. These are public frontend values; never use a service-role key.
-3. Pushes to `main` build with those variables and publish the site. For a local deploy, set them in the shell before `npm run deploy`.
-4. Configure a DNS `CNAME` record for `games.loudstreets.com` pointing to `thom-nguyen.github.io`, then enable GitHub Pages for the `gh-pages` branch and set the custom domain to `games.loudstreets.com`.
+Browser storage is private to each browser profile and does not sync. Players can export a completed score as a JSON receipt, then the presenter can import those receipts from the presenter board. Imported scores are editable/trust-based, not verified by a server. Reset clears only the local and imported runs visible in that browser.
 
-Each hosted game gets a SHA-256 URL code and a presenter link at `/krillion/<code>/presenter`. The presenter board is readable by anyone with the game link; reset access is tied to a high-entropy owner token stored in the creating browser. The database stores only its SHA-256 hash. Game data expires 30 days after creation; the SQL cleanup schedule removes expired games and their associated run records. Players enter a username before starting. Starts are counted immediately, and completed rounds include the score and every guess in the presenter board. Reset permanently deletes all run records for that game.
+The creator can also export a standalone HTML game or a Krillion JSON pack. Those files can be moved manually between browsers; no shared live scoreboard is available without a server.
 
-The creator can export a standalone HTML game or a JSON game pack without configuring Supabase. Imports accept Krillion JSON packs.
+GitHub Pages serves the static frontend on `games.loudstreets.com`. A `404.html` fallback keeps direct game and presenter links working, and pushes to `main` deploy the site through GitHub Actions.
 
 ## Data format
 

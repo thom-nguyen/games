@@ -1,44 +1,159 @@
-import type { GuessRecord, KrillionGame, PresenterRun } from './model'
+import { validateGame, type GuessRecord, type KrillionGame, type PresenterRun } from './model'
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/+$/, '')
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY
+const gamesStorageKey = 'krillion:games:v1'
 
-export const isHostingConfigured = Boolean(supabaseUrl && supabaseKey)
-
-type HostedGameResponse = {
+type GameEnvelope = {
   game: KrillionGame
-  expires_at: string
+  createdAt: string
+  expiresAt: string
 }
 
-type PresenterResponse = {
-  total_plays: number
-  runs: PresenterRun[]
+type StoredGame = GameEnvelope & {
+  ownerTokenHash?: string
 }
 
-async function rpc<T>(functionName: string, body: Record<string, unknown>): Promise<T> {
-  if (!supabaseUrl || !supabaseKey) {
-    throw new Error('Game hosting is not configured yet. Add the Supabase URL and public anon key to the deployment settings.')
+type StoredRun = PresenterRun & {
+  runTokenHash?: string
+}
+
+type ScoreReceipt = {
+  format: 'krillion-score'
+  version: 1
+  code: string
+  run: PresenterRun
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isGuessList(value: unknown): value is GuessRecord[] {
+  return Array.isArray(value) && value.length <= 100 && value.every((guess) => isObject(guess)
+    && typeof guess.question === 'string'
+    && guess.question.length <= 300
+    && typeof guess.guess === 'string'
+    && guess.guess.length <= 150
+    && (guess.answer === null || typeof guess.answer === 'string')
+    && (guess.answer === null || guess.answer.length <= 150)
+    && Number.isInteger(guess.points)
+    && Number(guess.points) >= 0)
+}
+
+function isStoredRun(value: unknown): value is StoredRun {
+  return isObject(value)
+    && typeof value.id === 'string'
+    && typeof value.username === 'string'
+    && value.username.length <= 40
+    && Number.isInteger(value.score)
+    && Number(value.score) >= 0
+    && isGuessList(value.guesses)
+    && typeof value.startedAt === 'string'
+    && Number.isFinite(Date.parse(value.startedAt))
+    && (value.completedAt === null || (typeof value.completedAt === 'string' && Number.isFinite(Date.parse(value.completedAt))))
+    && (value.runTokenHash === undefined || (typeof value.runTokenHash === 'string' && /^[a-f0-9]{64}$/.test(value.runTokenHash)))
+}
+
+function readGames(): Record<string, StoredGame> {
+  const stored = localStorage.getItem(gamesStorageKey)
+  if (!stored) return {}
+  try {
+    const value: unknown = JSON.parse(stored)
+    if (!isObject(value)) throw new Error()
+    const games: Record<string, StoredGame> = {}
+    for (const [code, record] of Object.entries(value)) {
+      if (!isObject(record) || !isObject(record.game)
+        || typeof record.createdAt !== 'string' || typeof record.expiresAt !== 'string'
+        || (record.ownerTokenHash !== undefined && typeof record.ownerTokenHash !== 'string')) {
+        throw new Error()
+      }
+      games[code] = {
+        game: record.game as unknown as KrillionGame,
+        createdAt: record.createdAt,
+        expiresAt: record.expiresAt,
+        ...(typeof record.ownerTokenHash === 'string' ? { ownerTokenHash: record.ownerTokenHash } : {}),
+      }
+    }
+    return games
+  } catch {
+    throw new Error('Saved games in this browser could not be read. Exported game files are not affected.')
   }
-  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/${functionName}`, {
-    method: 'POST',
-    headers: {
-      apikey: supabaseKey,
-      Authorization: `Bearer ${supabaseKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  })
-  const result = await response.json().catch(() => null)
-  if (!response.ok) {
-    throw new Error(typeof result?.message === 'string' ? result.message : `Hosting service returned ${response.status}.`)
-  }
-  return result as T
 }
 
-export async function createCode() {
-  const entropy = crypto.getRandomValues(new Uint8Array(32))
-  const digest = await crypto.subtle.digest('SHA-256', entropy)
+function saveGames(games: Record<string, StoredGame>) {
+  localStorage.setItem(gamesStorageKey, JSON.stringify(games))
+}
+
+function runStorageKey(code: string) {
+  return `krillion:runs:${code}`
+}
+
+function readRuns(code: string): StoredRun[] {
+  const stored = localStorage.getItem(runStorageKey(code))
+  if (!stored) return []
+  try {
+    const value: unknown = JSON.parse(stored)
+    if (!Array.isArray(value) || !value.every(isStoredRun)) throw new Error()
+    return value
+  } catch {
+    throw new Error('Saved score data in this browser could not be read.')
+  }
+}
+
+function saveRuns(code: string, runs: StoredRun[]) {
+  localStorage.setItem(runStorageKey(code), JSON.stringify(runs))
+}
+
+function envelopeOf(record: GameEnvelope): GameEnvelope {
+  return { game: record.game, createdAt: record.createdAt, expiresAt: record.expiresAt }
+}
+
+async function hashEnvelope(envelope: GameEnvelope) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(envelope)))
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function encodeEnvelope(envelope: GameEnvelope) {
+  const bytes = new TextEncoder().encode(JSON.stringify(envelope))
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function decodeEnvelope(encoded: string): GameEnvelope {
+  try {
+    const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/')
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0))
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes))
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error()
+    const envelope = value as Partial<GameEnvelope>
+    if (!envelope.game || typeof envelope.createdAt !== 'string' || typeof envelope.expiresAt !== 'string') throw new Error()
+    return envelope as GameEnvelope
+  } catch {
+    throw new Error('This game link is incomplete or invalid. Ask the creator to copy the full link.')
+  }
+}
+
+export async function createHostedGame(game: KrillionGame, ownerTokenHash: string) {
+  validateGame(game)
+  const createdAt = new Date()
+  const envelope: GameEnvelope = {
+    game,
+    createdAt: createdAt.toISOString(),
+    expiresAt: new Date(createdAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+  }
+  const code = await hashEnvelope(envelope)
+  const encoded = encodeEnvelope(envelope)
+  if (encoded.length > 50_000) {
+    throw new Error('This game is too large to fit in a share link. Export it as HTML or JSON instead.')
+  }
+  const games = readGames()
+  games[code] = { ...envelope, ownerTokenHash }
+  saveGames(games)
+  const url = `${window.location.origin}/krillion/${code}#${encoded}`
+  return { code, url, expiresAt: envelope.expiresAt }
 }
 
 export function createOwnerToken() {
@@ -51,47 +166,130 @@ export async function hashOwnerToken(token: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export async function createHostedGame(code: string, game: KrillionGame, ownerTokenHash: string) {
-  return rpc<{ expires_at: string }>('create_krillion_game', {
-    p_code: code,
-    p_game: game,
-    p_owner_token_hash: ownerTokenHash,
-  })
+export async function getHostedGame(code: string) {
+  const games = readGames()
+  const shareData = window.location.hash.slice(1)
+  if (shareData) {
+    const envelope = decodeEnvelope(shareData)
+    if (await hashEnvelope(envelope) !== code) {
+      throw new Error('This game link does not match its game code.')
+    }
+    validateGame(envelope.game)
+    if (!Number.isFinite(Date.parse(envelope.expiresAt)) || Date.parse(envelope.expiresAt) <= Date.now()) {
+      throw new Error('This game link has expired. Ask the creator to share a new game.')
+    }
+    const existing = games[code]
+    games[code] = { ...envelope, ...(existing?.ownerTokenHash ? { ownerTokenHash: existing.ownerTokenHash } : {}) }
+    saveGames(games)
+  }
+  const record = games[code]
+  if (!record) throw new Error('This game is not saved in this browser. Open the full share link, including everything after the #.')
+  validateGame(record.game)
+  if (await hashEnvelope(envelopeOf(record)) !== code) {
+    throw new Error('Saved game data does not match its share code.')
+  }
+  if (!Number.isFinite(Date.parse(record.expiresAt)) || Date.parse(record.expiresAt) <= Date.now()) {
+    delete games[code]
+    saveGames(games)
+    localStorage.removeItem(runStorageKey(code))
+    throw new Error('This game has expired. Games are kept for 30 days.')
+  }
+  return { game: record.game, expiresAt: record.expiresAt }
 }
 
-export function getHostedGame(code: string) {
-  return rpc<HostedGameResponse | null>('get_krillion_game', { p_code: code })
+export function getGameShareUrl(code: string, presenter = false) {
+  const record = readGames()[code]
+  if (!record) throw new Error('This game is not saved in this browser.')
+  if (Date.parse(record.expiresAt) <= Date.now()) throw new Error('This game has expired.')
+  const suffix = presenter ? '/presenter' : ''
+  return `${window.location.origin}/krillion/${code}${suffix}#${encodeEnvelope(envelopeOf(record))}`
 }
 
-export function startRun(code: string, username: string, runTokenHash: string) {
-  return rpc<{ run_id: string }>('start_krillion_run', {
-    p_code: code,
-    p_username: username,
-    p_run_token_hash: runTokenHash,
+export async function startRun(code: string, username: string, runTokenHash: string) {
+  const runs = readRuns(code)
+  const runId = crypto.randomUUID()
+  const startedAt = new Date().toISOString()
+  runs.push({
+    id: runId,
+    username,
+    score: 0,
+    guesses: [],
+    startedAt,
+    completedAt: null,
+    runTokenHash,
   })
+  saveRuns(code, runs)
+  return { runId, startedAt }
 }
 
-export function finishRun(code: string, runId: string, runTokenHash: string, score: number, guesses: GuessRecord[]) {
-  return rpc<{ completed_at: string }>('finish_krillion_run', {
-    p_code: code,
-    p_run_id: runId,
-    p_run_token_hash: runTokenHash,
-    p_score: score,
-    p_guesses: guesses,
-  })
+export async function finishRun(code: string, runId: string, runTokenHash: string, score: number, guesses: GuessRecord[]) {
+  const runs = readRuns(code)
+  const run = runs.find((candidate) => candidate.id === runId && candidate.runTokenHash === runTokenHash)
+  if (!run || run.completedAt) throw new Error('This play could not be saved in this browser.')
+  run.score = score
+  run.guesses = guesses
+  run.completedAt = new Date().toISOString()
+  saveRuns(code, runs)
+  return { completedAt: run.completedAt }
 }
 
-export function getPresenterData(code: string) {
-  return rpc<PresenterResponse>('get_krillion_presenter', {
-    p_code: code,
-  })
+export async function getPresenterData(code: string) {
+  const runs = readRuns(code).map((run) => ({
+    id: run.id,
+    username: run.username,
+    score: run.score,
+    guesses: run.guesses,
+    startedAt: run.startedAt,
+    completedAt: run.completedAt,
+  }))
+  return { totalPlays: runs.length, runs }
 }
 
-export function resetPresenterData(code: string, ownerTokenHash: string) {
-  return rpc<{ deleted_runs: number }>('reset_krillion_scores', {
-    p_code: code,
-    p_owner_token_hash: ownerTokenHash,
-  })
+export async function resetPresenterData(code: string, ownerTokenHash: string) {
+  const game = readGames()[code]
+  if (!game || !game.ownerTokenHash || game.ownerTokenHash !== ownerTokenHash) {
+    throw new Error('Only the game creator in this browser can reset its local scores.')
+  }
+  const deletedRuns = readRuns(code).length
+  localStorage.removeItem(runStorageKey(code))
+  return { deletedRuns }
+}
+
+export async function importScoreFiles(code: string, files: File[]) {
+  const existing = readRuns(code)
+  const knownIds = new Set(existing.map((run) => run.id))
+  const additions: StoredRun[] = []
+  for (const file of files) {
+    if (file.size > 100_000) throw new Error(`${file.name} is too large to import.`)
+    const text = await file.text()
+    let value: unknown
+    try {
+      value = JSON.parse(text)
+    } catch {
+      throw new Error(`${file.name} is not valid JSON.`)
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      throw new Error(`${file.name} is not a Krillion score file.`)
+    }
+    const receipt = value as Partial<ScoreReceipt>
+    const run = receipt.run
+    if (receipt.format !== 'krillion-score' || receipt.version !== 1 || receipt.code !== code
+      || !run || typeof run.id !== 'string' || typeof run.username !== 'string' || run.username.length < 1
+      || !Number.isInteger(run.score) || run.score < 0 || !isGuessList(run.guesses)
+      || typeof run.startedAt !== 'string' || !Number.isFinite(Date.parse(run.startedAt))
+      || typeof run.completedAt !== 'string' || !Number.isFinite(Date.parse(run.completedAt))) {
+      throw new Error(`${file.name} is not a completed score file for this game.`)
+    }
+    if (knownIds.has(run.id)) continue
+    additions.push({ ...run })
+    knownIds.add(run.id)
+  }
+  saveRuns(code, [...existing, ...additions])
+  return additions.length
+}
+
+export function makeScoreReceipt(code: string, run: PresenterRun): ScoreReceipt {
+  return { format: 'krillion-score', version: 1, code, run }
 }
 
 export function storeOwnerToken(code: string, token: string) {
