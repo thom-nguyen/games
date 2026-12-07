@@ -1,6 +1,6 @@
 # Loudstreets Games
 
-A React, TypeScript, Vite, and Chakra UI site for small, shareable games. Krillauren is the first game: build a timed quiz, set point values for accepted answers, play it, and present a live scoreboard. The game concept is inspired by [Deep Dive](https://github.com/Lionel-Messi-10/deep-dive); this app is an independent implementation.
+A React, TypeScript, Vite, and Chakra UI site for small, shareable games. Krillauren is the first game: create a timed descent where accepted answers add depth, retries keep the clock running, and players can explore all answers after surfacing. The interaction flow is inspired by [Deep Dive](https://github.com/Lionel-Messi-10/deep-dive); this app is an independent implementation.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ npm run dev
 
 ## Local sharing and presenter boards
 
-There is no backend or database. A new share link has the form `/krillauren/<sha256>#<game-data>`: the path contains a SHA-256 game code and the fragment carries the game itself. Copy the full link, including everything after `#`. Legacy `/krillion/` links remain supported. Links expire in 30 days when opened in this app; this is a client-side expiry, not a tamper-proof access control. The game and its runs are stored in that browser's local storage.
+There is no backend or database. A new share link has the form `/krillauren/<6-character-code>#<game-data>`: the code is a shortened SHA-256 digest and the fragment carries the game itself. Copy the full link, including everything after `#`. Short codes are checked for collisions in the creator's browser, but without a server they cannot be globally reserved. Legacy `/krillion/` links with their original 64-character codes remain supported. Links expire in 30 days when opened in this app; this is a client-side expiry, not a tamper-proof access control. The game and its runs are stored in that browser's local storage.
 
 Browser storage is private to each browser profile and does not sync. Players can export a completed score as a JSON receipt, then the presenter can import those receipts from the presenter board. Imported scores are editable/trust-based, not verified by a server. Reset clears only the local and imported runs visible in that browser.
 

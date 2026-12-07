@@ -107,9 +107,35 @@ function envelopeOf(record: GameEnvelope): GameEnvelope {
   return { game: record.game, createdAt: record.createdAt, expiresAt: record.expiresAt }
 }
 
+const shortCodeAlphabet = '0123456789abcdefghjkmnpqrstvwxyz'
+
+function shortCodeFromHash(hash: string) {
+  const bytes = Uint8Array.from(hash.match(/.{2}/g) ?? [], (byte) => Number.parseInt(byte, 16))
+  let buffer = 0
+  let bits = 0
+  let code = ''
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte
+    bits += 8
+    while (bits >= 5 && code.length < 6) {
+      bits -= 5
+      code += shortCodeAlphabet[(buffer >>> bits) & 31]
+    }
+    if (code.length === 6) break
+    buffer &= (1 << bits) - 1
+  }
+  return code
+}
+
 async function hashEnvelope(envelope: GameEnvelope) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(envelope)))
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function codeMatchesEnvelope(code: string, envelope: GameEnvelope) {
+  const hash = await hashEnvelope(envelope)
+  if (/^[a-f0-9]{64}$/i.test(code)) return hash === code.toLowerCase()
+  return shortCodeFromHash(hash) === code.toLowerCase()
 }
 
 function encodeEnvelope(envelope: GameEnvelope) {
@@ -144,12 +170,15 @@ export async function createHostedGame(game: KrillaurenGame, ownerTokenHash: str
     createdAt: createdAt.toISOString(),
     expiresAt: new Date(createdAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
   }
-  const code = await hashEnvelope(envelope)
+  const code = shortCodeFromHash(await hashEnvelope(envelope))
   const encoded = encodeEnvelope(envelope)
   if (encoded.length > 50_000) {
     throw new Error('This game is too large to fit in a share link. Export it as HTML or JSON instead.')
   }
   const games = readGames()
+  if (games[code]) {
+    throw new Error('This six-character code is already used in this browser. Create the share link again to get a new code.')
+  }
   games[code] = { ...envelope, ownerTokenHash }
   saveGames(games)
   const url = `${window.location.origin}/krillauren/${code}#${encoded}`
@@ -171,7 +200,7 @@ export async function getHostedGame(code: string) {
   const shareData = window.location.hash.slice(1)
   if (shareData) {
     const envelope = decodeEnvelope(shareData)
-    if (await hashEnvelope(envelope) !== code) {
+    if (!await codeMatchesEnvelope(code, envelope)) {
       throw new Error('This game link does not match its game code.')
     }
     validateGame(envelope.game)
@@ -185,7 +214,7 @@ export async function getHostedGame(code: string) {
   const record = games[code]
   if (!record) throw new Error('This game is not saved in this browser. Open the full share link, including everything after the #.')
   validateGame(record.game)
-  if (await hashEnvelope(envelopeOf(record)) !== code) {
+  if (!await codeMatchesEnvelope(code, envelopeOf(record))) {
     throw new Error('Saved game data does not match its share code.')
   }
   if (!Number.isFinite(Date.parse(record.expiresAt)) || Date.parse(record.expiresAt) <= Date.now()) {

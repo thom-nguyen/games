@@ -88,6 +88,45 @@ export function findAnswer(question: Question, guess: string) {
   )
 }
 
+function isOneTypoAway(first: string, second: string) {
+  if (first === second || Math.abs(first.length - second.length) > 1) return false
+  let firstIndex = 0
+  let secondIndex = 0
+  let differences = 0
+  while (firstIndex < first.length && secondIndex < second.length) {
+    if (first[firstIndex] === second[secondIndex]) {
+      firstIndex += 1
+      secondIndex += 1
+      continue
+    }
+    differences += 1
+    if (differences > 1) return false
+    if (first.length === second.length) {
+      if (first[firstIndex] === second[secondIndex + 1] && first[firstIndex + 1] === second[secondIndex]) {
+        firstIndex += 2
+        secondIndex += 2
+      } else {
+        firstIndex += 1
+        secondIndex += 1
+      }
+    } else if (first.length > second.length) {
+      firstIndex += 1
+    } else {
+      secondIndex += 1
+    }
+  }
+  if (firstIndex < first.length || secondIndex < second.length) differences += 1
+  return differences === 1
+}
+
+export function findAnswerSuggestions(question: Question, guess: string) {
+  const normalized = normalizeAnswer(guess)
+  if (!normalized) return []
+  return question.answers.filter((answer) =>
+    [answer.text, ...answer.aliases].some((candidate) => isOneTypoAway(normalized, normalizeAnswer(candidate))),
+  )
+}
+
 export function validateGame(game: KrillaurenGame) {
   if (!game || game.format !== 'krillion' || game.version !== 1) {
     throw new Error('This is not a supported Krillauren game pack.')
@@ -142,7 +181,7 @@ export function exportGameHtml(game: KrillaurenGame) {
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(game.title)}</title>
-<style>*{box-sizing:border-box}body{margin:0;background:#101812;color:#eff4e8;font:17px/1.6 system-ui,sans-serif}header{display:flex;justify-content:space-between;padding:24px max(24px,calc((100vw - 900px)/2));border-bottom:1px solid #314035;letter-spacing:.14em;font-size:12px;color:#b8c5b7}header a{color:inherit;text-decoration:none}main{max-width:760px;margin:12vh auto;padding:24px}h1{font-size:clamp(38px,7vw,72px);line-height:1.04;letter-spacing:-.05em;margin:12px 0 20px}p{color:#c1cebf}.eyebrow{font-size:12px;letter-spacing:.15em;color:#9be2a5}form{display:flex;gap:12px;flex-wrap:wrap;margin-top:32px}label{display:grid;gap:8px;flex:1;min-width:220px}input{font:inherit;padding:14px;border:1px solid #526454;border-radius:10px;background:#1a251c;color:white}button{font:inherit;font-weight:700;padding:14px 20px;border:0;border-radius:10px;background:#a4ec91;color:#132015;cursor:pointer}.clock{font-size:36px;color:#a4ec91}.feedback{min-height:28px}@media(max-width:600px){main{margin:8vh auto}form button{width:100%}}</style></head>
+<style>*{box-sizing:border-box}body{margin:0;background:#081426;color:#e7eefb;font:17px/1.6 system-ui,sans-serif}header{display:flex;justify-content:space-between;padding:24px max(24px,calc((100vw - 900px)/2));border-bottom:1px solid #263953;letter-spacing:.14em;font-size:12px;color:#a8b8d2}header a{color:inherit;text-decoration:none}main{max-width:760px;margin:12vh auto;padding:24px}h1{font-size:clamp(38px,7vw,72px);line-height:1.04;letter-spacing:-.05em;margin:12px 0 20px}p{color:#adbad0}.eyebrow{font-size:12px;letter-spacing:.15em;color:#79b8ff}form{display:flex;gap:12px;flex-wrap:wrap;margin-top:32px}label{display:grid;gap:8px;flex:1;min-width:220px}input{font:inherit;padding:14px;border:1px solid #344a67;border-radius:6px;background:#0c1930;color:white}button{font:inherit;font-weight:700;padding:14px 20px;border:0;border-radius:6px;background:#79b8ff;color:#071426;cursor:pointer}.clock{font-size:36px;color:#79b8ff}.feedback{min-height:28px}@media(max-width:600px){main{margin:8vh auto}form button{width:100%}}</style></head>
 <body><div id="app"></div>
 <script id="game-data" type="application/json">${json}</script><script>${script}</script></body></html>`
 }
